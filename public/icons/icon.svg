@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0F172A"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" stroke="#008B9A" stroke-opacity="0.35" stroke-width="8"/>
+  <!-- Outer signal waves -->
+  <path d="M138 118c-52 52-52 136 0 188" stroke="#008B9A" stroke-width="24" stroke-linecap="round"/>
+  <path d="M374 118c52 52 52 136 0 188" stroke="#F5A623" stroke-width="24" stroke-linecap="round"/>
+  <!-- Inner signal waves -->
+  <path d="M182 162c-28 28-28 72 0 100" stroke="#38BDF8" stroke-width="22" stroke-linecap="round"/>
+  <path d="M330 162c28 28 28 72 0 100" stroke="#FBBF24" stroke-width="22" stroke-linecap="round"/>
+  <!-- Tower lattice mast -->
+  <path d="M256 218L192 420" stroke="#F8FAFC" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M256 218L320 420" stroke="#F8FAFC" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M214 352H298" stroke="#94A3B8" stroke-width="18" stroke-linecap="round"/>
+  <path d="M229 302H283" stroke="#94A3B8" stroke-width="16" stroke-linecap="round"/>
+  <!-- Beacon top -->
+  <circle cx="256" cy="212" r="28" fill="#008B9A" stroke="#F8FAFC" stroke-width="10"/>
+</svg>

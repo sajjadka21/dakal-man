@@ -1,0 +1,9 @@
+node_modules
+dist
+data
+logs
+.wrangler
+.env
+.env.*
+!.env.example
+*.log

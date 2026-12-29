@@ -1,0 +1,22 @@
+{
+  "name": "دکل من — نقشه دکل‌های مخابراتی ایران",
+  "short_name": "دکل من",
+  "description": "مشاهده و فیلتر دکل‌ها و آنتن‌های مخابراتی اپراتورهای ایران روی نقشه بر پایه داده آزاد OpenStreetMap",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#008B9A",
+  "categories": ["utilities", "navigation", "maps"],
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

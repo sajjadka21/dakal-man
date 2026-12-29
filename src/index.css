@@ -1,0 +1,237 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --surface-glass: rgba(255, 255, 255, 0.92);
+  --surface-border: rgba(226, 232, 240, 0.9);
+  --text-primary: #0f172a;
+  --text-muted: #475569;
+}
+
+.dark {
+  --surface-glass: rgba(15, 23, 42, 0.9);
+  --surface-border: rgba(51, 65, 85, 0.85);
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: 'Vazirmatn', Tahoma, Arial, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Glass surface utility */
+.glass-panel {
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--surface-border);
+}
+
+/* Leaflet overrides */
+.leaflet-container {
+  font-family: 'Vazirmatn', Tahoma, Arial, sans-serif !important;
+  background: #e2e8f0;
+  z-index: 1;
+}
+
+.dark .leaflet-container {
+  background: #0f172a;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  direction: ltr;
+  background: rgba(255, 255, 255, 0.78) !important;
+  color: #334155 !important;
+  padding: 2px 6px !important;
+  border-radius: 6px 0 0 0;
+}
+
+.dark .leaflet-control-attribution {
+  background: rgba(15, 23, 42, 0.78) !important;
+  color: #cbd5e1 !important;
+}
+
+.dark .leaflet-control-attribution a {
+  color: #38bdf8 !important;
+}
+
+/* Hide default Leaflet zoom (we render custom styled RTL controls) */
+.leaflet-control-zoom {
+  display: none !important;
+}
+
+/* Custom tower pin */
+.dakal-pin-wrapper {
+  background: transparent;
+  border: none;
+}
+
+.dakal-pin {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+  cursor: pointer;
+}
+
+.dakal-pin:hover {
+  transform: scale(1.16);
+  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.36);
+}
+
+.dakal-pin--selected {
+  transform: scale(1.26);
+  box-shadow: 0 0 0 5px rgba(0, 139, 154, 0.28), 0 6px 18px rgba(15, 23, 42, 0.4);
+  z-index: 900 !important;
+}
+
+.dark .dakal-pin {
+  border-color: #0f172a;
+}
+
+.dakal-pin--pending {
+  border-style: dashed;
+  border-width: 2.5px;
+  border-color: #f59e0b !important;
+  opacity: 0.92;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28), 0 3px 10px rgba(15, 23, 42, 0.25);
+}
+
+.dakal-pin-badge {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  min-width: 17px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 9999px;
+  background: #0f172a;
+  color: #fbbf24;
+  border: 1.5px solid #fbbf24;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-picking-cursor .leaflet-container {
+  cursor: crosshair !important;
+}
+
+/* Custom marker clusters */
+.dakal-cluster-icon {
+  background: transparent;
+  border: none;
+}
+
+.dakal-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border: 3px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.24);
+  transition: transform 0.15s ease;
+}
+
+.dakal-cluster:hover {
+  transform: scale(1.08);
+}
+
+.dakal-cluster--sm {
+  width: 36px;
+  height: 36px;
+  font-size: 12px;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.dakal-cluster--md {
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
+  background: #0369a1;
+  color: #ffffff;
+}
+
+.dakal-cluster--lg {
+  width: 52px;
+  height: 52px;
+  font-size: 14px;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.dark .dakal-cluster {
+  border-color: rgba(15, 23, 42, 0.92);
+}
+
+.dark .dakal-cluster--lg {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+/* User GPS location dot */
+.dakal-user-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #2563eb;
+  border: 3px solid #ffffff;
+  box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.22), 0 2px 8px rgba(15, 23, 42, 0.3);
+}
+
+/* Subtle custom scrollbars */
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 9999px;
+}
+
+.thin-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* Mobile safe-area spacing */
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Override markercluster default animation smoothness */
+.leaflet-cluster-anim .leaflet-marker-icon,
+.leaflet-cluster-anim .leaflet-marker-shadow {
+  transition: transform 0.25s ease-out, opacity 0.25s ease-in;
+}

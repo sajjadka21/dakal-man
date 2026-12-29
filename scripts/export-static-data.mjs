@@ -1,0 +1,246 @@
+/**
+ * Exports Iran telecom towers from OpenStreetMap (Overpass API) + optional OpenCelliD (MCC 432)
+ * directly into public/data/towers.json & public/data/meta.json for fast Cloudflare static hosting.
+ *
+ * Run manually or via Windows Task Scheduler (scripts/daily-sync-github.ps1):
+ *   node scripts/export-static-data.mjs
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+const OUTPUT_DIR = path.resolve(process.cwd(), 'public', 'data');
+const TOWERS_PATH = path.join(OUTPUT_DIR, 'towers.json');
+const META_PATH = path.join(OUTPUT_DIR, 'meta.json');
+
+const OVERPASS_ENDPOINTS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
+
+const SYNC_CITIES = [
+  { name: 'تهران', south: 35.56, west: 51.18, north: 35.82, east: 51.58 },
+  { name: 'مشهد', south: 36.18, west: 59.45, north: 36.42, east: 59.75 },
+  { name: 'اصفهان', south: 32.54, west: 51.52, north: 32.78, east: 51.82 },
+  { name: 'شیراز', south: 29.50, west: 52.42, north: 29.72, east: 52.72 },
+  { name: 'تبریز', south: 37.98, west: 46.15, north: 38.18, east: 46.42 },
+  { name: 'کرج', south: 35.76, west: 50.82, north: 35.92, east: 51.08 },
+  { name: 'اهواز', south: 31.22, west: 48.55, north: 31.42, east: 48.80 },
+  { name: 'قم', south: 34.56, west: 50.78, north: 34.72, east: 50.98 },
+  { name: 'رشت', south: 37.20, west: 49.48, north: 37.36, east: 49.68 },
+  { name: 'یزد', south: 31.80, west: 54.24, north: 31.98, east: 54.48 },
+];
+
+const MCI_PATTERN = /(همراه\s*اول|ارتباطات\s*سیار|hamrah[-\s]*e?\s*aval|\bmci\b|\bhma\b|432[-_\s]?11)/i;
+const IRANCELL_PATTERN = /(ایرانسل|ام\s*تی\s*ان|\birancell\b|\bmtn\b|432[-_\s]?35)/i;
+const RIGHTEL_PATTERN = /(رایتل|\brightel\b|تامین\s*تلکام|432[-_\s]?20)/i;
+const SHATEL_PATTERN = /(شاتل\s*موبایل|\bshatel\s*mobile\b|\bshatel\b|432[-_\s]?08)/i;
+const TCI_PATTERN = /(مخابرات|شرکت\s*مخابرات|\btci\b|telecommunication\s+company\s+of\s+iran|مخابراتی)/i;
+const OTHER_PATTERN = /(تالیا|\btaliya\b|مبین\s*نت|\bmobinnet\b|آسیاتک|\basiatech\b|های\s*وب|\bhiweb\b|زیتل|\bzitel\b|سامانتل|\bsamantel\b)/i;
+
+const CATEGORY_LABELS = {
+  mobile_mast: 'دکل/سایت موبایل',
+  mast: 'دکل مخابراتی',
+  tower: 'برج مخابراتی',
+  antenna: 'آنتن / BTS',
+};
+
+function classifyOp(tags) {
+  const text = [tags.operator, tags['operator:fa'], tags['operator:en'], tags.brand, tags.name, tags['name:fa'], tags['name:en'], tags.description]
+    .filter(Boolean)
+    .join(' ');
+  if (!text.trim()) return 'unknown';
+  if (MCI_PATTERN.test(text)) return 'mci';
+  if (IRANCELL_PATTERN.test(text)) return 'irancell';
+  if (RIGHTEL_PATTERN.test(text)) return 'rightel';
+  if (SHATEL_PATTERN.test(text)) return 'shatel';
+  if (OTHER_PATTERN.test(text)) return 'other';
+  if (TCI_PATTERN.test(text)) return 'tci';
+  return 'unknown';
+}
+
+function classifyTechs(tags) {
+  const found = new Set();
+  const isYes = (v) => Boolean(v && ['yes', 'true', '1', 'main', 'active'].includes(v.trim().toLowerCase()));
+  if (isYes(tags['communication:5g']) || isYes(tags['communication:nr']) || isYes(tags['mobile_phone:5g'])) found.add('5G');
+  if (isYes(tags['communication:lte']) || isYes(tags['communication:4g']) || isYes(tags['mobile_phone:lte'])) found.add('4G');
+  if (isYes(tags['communication:umts']) || isYes(tags['communication:3g']) || isYes(tags['mobile_phone:umts'])) found.add('3G');
+  if (isYes(tags['communication:gsm']) || isYes(tags['communication:2g']) || isYes(tags['mobile_phone:gsm'])) found.add('2G');
+  const text = [tags.name, tags.description, tags.note, tags.frequency].filter(Boolean).join(' ');
+  if (/\b5g\b|\bnr\b/i.test(text)) found.add('5G');
+  if (/\b(4g|lte|td-?lte)\b/i.test(text)) found.add('4G');
+  if (/\b(3g|umts|hspa)\b/i.test(text)) found.add('3G');
+  if (/\b(2g|gsm|edge)\b/i.test(text)) found.add('2G');
+  return found.size === 0 ? ['unknown'] : ['5G', '4G', '3G', '2G'].filter((t) => found.has(t));
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function fetchCity(city) {
+  const b = `${city.south},${city.west},${city.north},${city.east}`;
+  const query = `[out:json][timeout:25];
+(
+  node["man_made"="mast"]["tower:type"="communication"](${b});
+  node["man_made"="tower"]["tower:type"="communication"](${b});
+  node["man_made"="antenna"](${b});
+  node["communication:mobile_phone"="yes"](${b});
+  node["telecom"="base_station"](${b});
+  way["man_made"="mast"]["tower:type"="communication"](${b});
+  way["communication:mobile_phone"="yes"](${b});
+);
+out center tags 800;`;
+
+  for (const endpoint of OVERPASS_ENDPOINTS) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: `data=${encodeURIComponent(query)}`,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      if (!res.ok) continue;
+      const json = await res.json();
+      return Array.isArray(json.elements) ? json.elements : [];
+    } catch {
+      // try next endpoint
+    }
+  }
+  return [];
+}
+
+async function main() {
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+  const dedup = new Map();
+  const cityCounts = {};
+
+  for (const city of SYNC_CITIES) {
+    process.stdout.write(`Fetching ${city.name}... `);
+    const elements = await fetchCity(city);
+    let added = 0;
+
+    for (const el of elements) {
+      const lat = el.type === 'node' ? el.lat : el.center?.lat;
+      const lng = el.type === 'node' ? el.lon : el.center?.lon;
+      if (typeof lat !== 'number' || typeof lng !== 'number') continue;
+
+      const tags = el.tags || {};
+      const operatorId = classifyOp(tags);
+      const category =
+        tags['communication:mobile_phone'] === 'yes' || ['mci', 'irancell', 'rightel', 'shatel'].includes(operatorId)
+          ? 'mobile_mast'
+          : tags.man_made === 'antenna'
+          ? 'antenna'
+          : tags.man_made === 'tower'
+          ? 'tower'
+          : 'mast';
+
+      const id = `${el.type}/${el.id}`;
+      dedup.set(id, {
+        id,
+        osmType: el.type,
+        osmId: el.id,
+        lat: Number(lat.toFixed(6)),
+        lng: Number(lng.toFixed(6)),
+        name: tags['name:fa'] || tags.name || tags['name:en'] || `دکل ${city.name}`,
+        operatorId,
+        operatorRaw: tags.operator || tags['operator:fa'] || tags.brand || null,
+        technologies: classifyTechs(tags),
+        category,
+        categoryLabelFa: CATEGORY_LABELS[category],
+        height: tags.height || tags['tower:height'] || null,
+        structure: tags['tower:construction'] || null,
+        description: tags.description || tags.note || null,
+        sourceUrl: `https://www.openstreetmap.org/${el.type}/${el.id}`,
+        tags,
+        source: 'osm',
+        verificationStatus: 'verified',
+      });
+      added++;
+    }
+
+    cityCounts[city.name] = added;
+    console.log(`${added} records`);
+    await sleep(1200);
+  }
+
+  let opencellidCount = 0;
+  const token = process.env.OPENCELLID_TOKEN;
+  if (token) {
+    console.log('Fetching OpenCelliD MCC 432 (Iran)...');
+    const fileParam = process.env.OPENCELLID_FILE || '432.csv.gz';
+    const url = `https://download.unwiredlabs.com/ocid/downloads?token=${encodeURIComponent(token)}&file=${encodeURIComponent(fileParam)}`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const gz = Buffer.from(await res.arrayBuffer());
+      const csv = zlib.gunzipSync(gz).toString('utf8');
+      const lines = csv.split(/\r?\n/);
+      const maxImport = Number.parseInt(process.env.OPENCELLID_MAX_IMPORT || '10000', 10) || 10000;
+      const mncMap = { '11': 'mci', '35': 'irancell', '20': 'rightel', '08': 'shatel' };
+
+      for (const line of lines) {
+        if (!line || line.startsWith('radio,')) continue;
+        const [radio, mcc, net, area, cell, , lonStr, latStr, rangeStr] = line.split(',');
+        if (mcc !== '432') continue;
+        const lat = Number(latStr);
+        const lng = Number(lonStr);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const r = String(radio || '').toUpperCase();
+        const tech = r.includes('NR') || r.includes('5G') ? '5G' : r.includes('LTE') ? '4G' : r.includes('UMTS') ? '3G' : r.includes('GSM') ? '2G' : 'unknown';
+        const rangeMeters = Number(rangeStr);
+
+        dedup.set(`ocid/${net}-${area}-${cell}`, {
+          id: `ocid/${net}-${area}-${cell}`,
+          osmType: 'node',
+          osmId: 0,
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+          name: `سلول ${radio} (${cell})`,
+          operatorId: mncMap[net] || 'other',
+          operatorRaw: `MCC 432 / MNC ${net}`,
+          technologies: [tech],
+          category: 'mobile_mast',
+          categoryLabelFa: CATEGORY_LABELS.mobile_mast,
+          height: null,
+          structure: null,
+          description: null,
+          sourceUrl: '',
+          tags: { source: 'OpenCelliD (CC BY-SA 4.0)', radio, mcc, mnc: net, lac_tac: area, cell_id: cell },
+          source: 'opencellid',
+          verificationStatus: 'verified',
+          cellId: cell,
+          lac: area,
+          rangeMeters: Number.isFinite(rangeMeters) && rangeMeters > 0 ? Math.min(Math.round(rangeMeters), 25000) : null,
+        });
+        opencellidCount++;
+        if (opencellidCount >= maxImport) break;
+      }
+      console.log(`Imported ${opencellidCount} OpenCelliD records`);
+    } else {
+      console.warn(`OpenCelliD returned HTTP ${res.status}, skipping.`);
+    }
+  }
+
+  const towers = Array.from(dedup.values());
+  const meta = {
+    syncedAt: new Date().toISOString(),
+    total: towers.length,
+    opencellidCount,
+    cityCounts,
+  };
+
+  fs.writeFileSync(TOWERS_PATH, JSON.stringify(towers));
+  fs.writeFileSync(META_PATH, JSON.stringify(meta, null, 2));
+  console.log(`Done! Saved ${towers.length} towers to public/data/towers.json`);
+}
+
+main().catch((err) => {
+  console.error('Export failed:', err);
+  process.exit(1);
+});

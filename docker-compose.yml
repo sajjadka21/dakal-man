@@ -1,0 +1,22 @@
+services:
+  dakal-man:
+    build: .
+    container_name: dakal-man
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      DATA_DIR: "/data"
+      SYNC_INTERVAL_HOURS: "24"
+      VERIFICATION_THRESHOLD: "10"
+      MATCH_RADIUS_METERS: "75"
+      # Optional: put your free OpenCelliD token to sync MCC 432 (Iran) daily
+      # OPENCELLID_TOKEN: "pk.xxxxxxxxxxxx"
+      # Optional: protect POST /api/sync/run with a secret header
+      # SYNC_ADMIN_KEY: "change-me"
+    volumes:
+      - dakal_data:/data
+
+volumes:
+  dakal_data:
