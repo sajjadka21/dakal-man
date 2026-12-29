@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dakal-man-shell-v1';
+const CACHE_NAME = 'dakal-man-shell-v2';
 const STATIC_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon.svg'];
 
 self.addEventListener('install', (event) => {

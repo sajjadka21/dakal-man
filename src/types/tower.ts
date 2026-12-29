@@ -71,6 +71,9 @@ export interface OverpassFetchResult {
 export interface GeocodingResult {
   displayName: string;
   shortName: string;
+  subtitle?: string;
+  categoryLabel?: string;
+  recommendedZoom?: number;
   lat: number;
   lng: number;
   bbox?: BoundingBox;

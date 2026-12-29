@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type L from 'leaflet';
-import { AlertTriangle, Crosshair, Loader2, RadioTower, X } from 'lucide-react';
+import { AlertTriangle, Crosshair, Loader2, LocateFixed, MapPin, RadioTower, X } from 'lucide-react';
 import { TowerMap } from './components/TowerMap/TowerMap';
 import { SearchBar } from './components/SearchBar/SearchBar';
 import { FilterPanel } from './components/FilterPanel/FilterPanel';
@@ -8,6 +8,7 @@ import { TowerDetailCard } from './components/TowerDetailCard/TowerDetailCard';
 import { MapControls } from './components/MapControls/MapControls';
 import { SubmitTowerModal } from './components/SubmitTowerModal/SubmitTowerModal';
 import { CoverageModal } from './components/CoverageModal/CoverageModal';
+import { PwaInstallBanner } from './components/PwaInstallBanner/PwaInstallBanner';
 import { useTheme } from './hooks/useTheme';
 import { useTowers } from './hooks/useTowers';
 import {
@@ -15,6 +16,8 @@ import {
   fetchBackendTowers,
   type SubmitTowerResponse,
 } from './services/communityApi';
+import { distanceMeters, formatDistanceFa, reverseGeocodeIran } from './services/geocoding';
+import type { IranProvince } from './constants/provinces';
 import type {
   BaseMapStyle,
   BoundingBox,
@@ -79,6 +82,14 @@ export function App() {
     lng: number;
     accuracy: number;
   } | null>(null);
+  const [userAddress, setUserAddress] = useState<string | null>(null);
+  const [showLocationPrompt, setShowLocationPrompt] = useState(() => {
+    try {
+      return localStorage.getItem('dakal-man:loc-prompt-seen') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const [locating, setLocating] = useState(false);
   const [geoNotice, setGeoNotice] = useState<string | null>(null);
   const [currentZoom, setCurrentZoom] = useState(DEFAULT_CITY.zoom);
@@ -261,19 +272,50 @@ export function App() {
     [fetchArea, loadBackendTowers]
   );
 
+  const handleSelectProvince = useCallback(
+    (province: IranProvince) => {
+      setSelectedTower(null);
+      setConfirmMessage(null);
+      setTargetView({
+        lat: province.lat,
+        lng: province.lng,
+        zoom: province.zoom,
+        nonce: Date.now(),
+      });
+      const bbox: BoundingBox = {
+        south: province.lat - 0.14,
+        north: province.lat + 0.14,
+        west: province.lng - 0.18,
+        east: province.lng + 0.18,
+      };
+      void fetchArea(bbox, { allowClamp: true });
+      void loadBackendTowers(bbox);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setIsPanelOpen(false);
+      }
+    },
+    [fetchArea, loadBackendTowers]
+  );
+
   const handleSelectLocation = useCallback(
     (result: GeocodingResult) => {
       setSelectedTower(null);
       setConfirmMessage(null);
-      setTargetView({ lat: result.lat, lng: result.lng, zoom: 13, nonce: Date.now() });
+      const zoom = result.recommendedZoom ?? 14;
+      setTargetView({ lat: result.lat, lng: result.lng, zoom, nonce: Date.now() });
+      const padLat = zoom <= 10 ? 0.14 : zoom <= 13 ? 0.08 : 0.04;
+      const padLng = zoom <= 10 ? 0.18 : zoom <= 13 ? 0.1 : 0.05;
       const bbox: BoundingBox = {
-        south: result.lat - 0.07,
-        north: result.lat + 0.07,
-        west: result.lng - 0.09,
-        east: result.lng + 0.09,
+        south: result.lat - padLat,
+        north: result.lat + padLat,
+        west: result.lng - padLng,
+        east: result.lng + padLng,
       };
       void fetchArea(bbox, { allowClamp: true });
       void loadBackendTowers(bbox);
+      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+        setIsPanelOpen(false);
+      }
     },
     [fetchArea, loadBackendTowers]
   );
@@ -300,6 +342,12 @@ export function App() {
 
       setLocating(true);
       setGeoNotice(null);
+      setShowLocationPrompt(false);
+      try {
+        localStorage.setItem('dakal-man:loc-prompt-seen', '1');
+      } catch {
+        // ignore
+      }
 
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -308,7 +356,7 @@ export function App() {
           if (alsoSetPickCoords) {
             setPickedCoords({ lat: latitude, lng: longitude });
           } else {
-            setTargetView({ lat: latitude, lng: longitude, zoom: 14, nonce: Date.now() });
+            setTargetView({ lat: latitude, lng: longitude, zoom: 16, nonce: Date.now() });
             const bbox: BoundingBox = {
               south: latitude - 0.05,
               north: latitude + 0.05,
@@ -317,6 +365,9 @@ export function App() {
             };
             void fetchArea(bbox, { allowClamp: true });
             void loadBackendTowers(bbox);
+            void reverseGeocodeIran(latitude, longitude).then((addr) => {
+              if (addr) setUserAddress(addr);
+            });
           }
           setLocating(false);
         },
@@ -485,6 +536,9 @@ export function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onSelectLocation={handleSelectLocation}
+          onSelectProvince={handleSelectProvince}
+          onLocateMe={() => handleLocateMe(false)}
+          locating={locating}
           isPanelOpen={isPanelOpen}
           onTogglePanel={() => {
             setIsPanelOpen((prev) => {
@@ -541,6 +595,88 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {/* Active GPS address pill */}
+      {userAddress && !isPickingLocation && (
+        <div className="pointer-events-auto fixed inset-x-3 top-[4.65rem] z-20 mx-auto max-w-md md:inset-x-auto md:start-[23rem] md:top-[4.75rem]">
+          <div className="glass-panel flex items-center gap-2 rounded-xl px-3 py-1.5 text-[11px] shadow-pill">
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="truncate font-medium text-slate-800 dark:text-slate-100">
+              موقعیت شما: {userAddress}
+            </span>
+            <button
+              type="button"
+              onClick={() => setUserAddress(null)}
+              aria-label="بستن آدرس"
+              className="rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Non-intrusive first-visit GPS prompt */}
+      {showLocationPrompt && !userLocation && !isPickingLocation && (
+        <div className="pointer-events-auto fixed inset-x-3 top-[4.9rem] z-30 mx-auto max-w-sm md:inset-x-auto md:end-4 md:top-[4.85rem]">
+          <div className="glass-panel space-y-2.5 rounded-2xl p-3.5 shadow-panel">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white">
+                  <LocateFixed className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    مشاهده دکل‌های اطراف شما
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    اجازه دهید نقشه دقیقاً روی موقعیت فعلی‌تان زوم شود.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLocationPrompt(false);
+                  try {
+                    localStorage.setItem('dakal-man:loc-prompt-seen', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                aria-label="بستن"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => handleLocateMe(false)}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2 text-[11px] font-bold text-white hover:bg-blue-700"
+              >
+                <LocateFixed className="h-3.5 w-3.5" />
+                دریافت موقعیت من
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLocationPrompt(false);
+                  try {
+                    localStorage.setItem('dakal-man:loc-prompt-seen', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="rounded-xl border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                بعداً
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Transient alerts */}
       {(geoNotice || (status.error && !isPanelOpen)) && (
@@ -606,8 +742,23 @@ export function App() {
           onConfirmTower={handleConfirmTower}
           confirming={confirming}
           confirmMessage={confirmMessage}
+          distanceText={
+            userLocation
+              ? formatDistanceFa(
+                  distanceMeters(
+                    userLocation.lat,
+                    userLocation.lng,
+                    selectedTower.lat,
+                    selectedTower.lng
+                  )
+                )
+              : null
+          }
         />
       )}
+
+      {/* PWA Install Prompt Banner */}
+      {!mobileSheetOpen && <PwaInstallBanner />}
 
       {/* Floating Map Controls */}
       <MapControls

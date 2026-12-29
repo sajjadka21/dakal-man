@@ -25,6 +25,7 @@ interface TowerDetailCardProps {
   onConfirmTower?: (towerId: string) => Promise<void>;
   confirming?: boolean;
   confirmMessage?: string | null;
+  distanceText?: string | null;
 }
 
 export function TowerDetailCard({
@@ -33,6 +34,7 @@ export function TowerDetailCard({
   onConfirmTower,
   confirming = false,
   confirmMessage = null,
+  distanceText = null,
 }: TowerDetailCardProps) {
   const [copied, setCopied] = useState(false);
   const [showRawTags, setShowRawTags] = useState(false);
@@ -207,6 +209,15 @@ export function TowerDetailCard({
               {coordText}
             </button>
           </div>
+
+          {distanceText && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500 dark:text-slate-400">فاصله از موقعیت شما</span>
+              <span className="tabular-nums rounded-md bg-blue-50 px-2 py-0.5 font-bold text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                {distanceText}
+              </span>
+            </div>
+          )}
 
           {tower.operatorRaw && (
             <div className="flex items-center justify-between gap-2">
