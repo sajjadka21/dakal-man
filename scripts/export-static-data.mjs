@@ -15,10 +15,12 @@ const TOWERS_PATH = path.join(OUTPUT_DIR, 'towers.json');
 const META_PATH = path.join(OUTPUT_DIR, 'meta.json');
 
 const OVERPASS_ENDPOINTS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass-api.de/api/interpreter',
 ];
+
+const deadEndpoints = new Set();
 
 // Uses slug for clean readable logs in Windows PowerShell 5.1
 const SYNC_CITIES = [
@@ -106,10 +108,11 @@ out center tags 1200;`;
 
   for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
     const endpoint = OVERPASS_ENDPOINTS[i];
+    if (deadEndpoints.has(endpoint)) continue;
     const host = new URL(endpoint).host;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 38000);
+      const timer = setTimeout(() => controller.abort(), 45000);
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -122,8 +125,8 @@ out center tags 1200;`;
       clearTimeout(timer);
 
       if (res.status === 429 || res.status >= 500) {
-        console.log(`  [${host}] HTTP ${res.status}, trying next mirror...`);
-        await sleep(2500);
+        console.log(`  [${host}] HTTP ${res.status}, cooling down & trying next mirror...`);
+        await sleep(5000);
         continue;
       }
       if (!res.ok) {
@@ -135,8 +138,9 @@ out center tags 1200;`;
       return { elements, host };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      console.log(`  [${host}] error: ${msg}`);
-      await sleep(1800);
+      console.log(`  [${host}] unreachable (${msg}) — skipping for rest of run`);
+      deadEndpoints.add(endpoint);
+      await sleep(1500);
     }
   }
   return { elements: [], host: 'none' };
@@ -209,7 +213,7 @@ async function main() {
     cityCounts[city.name] = added;
     console.log(`  -> ${added} records (via ${host})`);
     // Polite delay between cities to avoid Overpass 429 rate-limits
-    await sleep(3200);
+    await sleep(5000);
   }
 
   let opencellidCount = 0;
