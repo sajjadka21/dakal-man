@@ -117,19 +117,15 @@ export function isBboxTooLarge(bbox: BoundingBox): boolean {
 
 export function buildOverpassQuery(bbox: BoundingBox): string {
   const b = `${bbox.south.toFixed(5)},${bbox.west.toFixed(5)},${bbox.north.toFixed(5)},${bbox.east.toFixed(5)}`;
-  return `[out:json][timeout:20];
+  return `[out:json][timeout:25];
 (
-  node["man_made"="mast"]["tower:type"="communication"](${b});
-  node["man_made"="tower"]["tower:type"="communication"](${b});
-  node["man_made"="antenna"](${b});
-  node["communication:mobile_phone"="yes"](${b});
-  node["telecom"="antenna"](${b});
-  node["telecom"="mast"](${b});
-  node["telecom"="base_station"](${b});
-  way["man_made"="mast"]["tower:type"="communication"](${b});
-  way["man_made"="tower"]["tower:type"="communication"](${b});
-  way["communication:mobile_phone"="yes"](${b});
-  way["telecom"="base_station"](${b});
+  nwr["man_made"="communications_tower"](${b});
+  nwr["man_made"="mast"]["tower:type"="communication"](${b});
+  nwr["man_made"="tower"]["tower:type"="communication"](${b});
+  nwr["man_made"="antenna"](${b});
+  nwr["communication:mobile_phone"="yes"](${b});
+  nwr["telecom"~"^(antenna|mast|tower|base_station)$"](${b});
+  nwr["name"~"دکل|آنتن|BTS|همراه اول|ایرانسل|رایتل",i](${b});
 );
 out center tags 1500;`;
 }

@@ -20,17 +20,18 @@ const OVERPASS_ENDPOINTS = [
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
+// Uses slug for clean readable logs in Windows PowerShell 5.1
 const SYNC_CITIES = [
-  { name: 'تهران', south: 35.56, west: 51.18, north: 35.82, east: 51.58 },
-  { name: 'مشهد', south: 36.18, west: 59.45, north: 36.42, east: 59.75 },
-  { name: 'اصفهان', south: 32.54, west: 51.52, north: 32.78, east: 51.82 },
-  { name: 'شیراز', south: 29.50, west: 52.42, north: 29.72, east: 52.72 },
-  { name: 'تبریز', south: 37.98, west: 46.15, north: 38.18, east: 46.42 },
-  { name: 'کرج', south: 35.76, west: 50.82, north: 35.92, east: 51.08 },
-  { name: 'اهواز', south: 31.22, west: 48.55, north: 31.42, east: 48.80 },
-  { name: 'قم', south: 34.56, west: 50.78, north: 34.72, east: 50.98 },
-  { name: 'رشت', south: 37.20, west: 49.48, north: 37.36, east: 49.68 },
-  { name: 'یزد', south: 31.80, west: 54.24, north: 31.98, east: 54.48 },
+  { slug: 'tehran', name: 'تهران', south: 35.58, west: 51.20, north: 35.80, east: 51.55 },
+  { slug: 'mashhad', name: 'مشهد', south: 36.20, west: 59.47, north: 36.40, east: 59.72 },
+  { slug: 'isfahan', name: 'اصفهان', south: 32.56, west: 51.54, north: 32.76, east: 51.80 },
+  { slug: 'shiraz', name: 'شیراز', south: 29.52, west: 52.44, north: 29.70, east: 52.70 },
+  { slug: 'tabriz', name: 'تبریز', south: 37.99, west: 46.17, north: 38.17, east: 46.40 },
+  { slug: 'karaj', name: 'کرج', south: 35.77, west: 50.83, north: 35.91, east: 51.06 },
+  { slug: 'ahvaz', name: 'اهواز', south: 31.24, west: 48.57, north: 31.40, east: 48.78 },
+  { slug: 'qom', name: 'قم', south: 34.57, west: 50.79, north: 34.71, east: 50.97 },
+  { slug: 'rasht', name: 'رشت', south: 37.21, west: 49.49, north: 37.35, east: 49.67 },
+  { slug: 'yazd', name: 'یزد', south: 31.82, west: 54.26, north: 31.96, east: 54.46 },
 ];
 
 const MCI_PATTERN = /(همراه\s*اول|ارتباطات\s*سیار|hamrah[-\s]*e?\s*aval|\bmci\b|\bhma\b|432[-_\s]?11)/i;
@@ -48,7 +49,16 @@ const CATEGORY_LABELS = {
 };
 
 function classifyOp(tags) {
-  const text = [tags.operator, tags['operator:fa'], tags['operator:en'], tags.brand, tags.name, tags['name:fa'], tags['name:en'], tags.description]
+  const text = [
+    tags.operator,
+    tags['operator:fa'],
+    tags['operator:en'],
+    tags.brand,
+    tags.name,
+    tags['name:fa'],
+    tags['name:en'],
+    tags.description,
+  ]
     .filter(Boolean)
     .join(' ');
   if (!text.trim()) return 'unknown';
@@ -82,37 +92,54 @@ function sleep(ms) {
 
 async function fetchCity(city) {
   const b = `${city.south},${city.west},${city.north},${city.east}`;
-  const query = `[out:json][timeout:25];
+  const query = `[out:json][timeout:35];
 (
-  node["man_made"="mast"]["tower:type"="communication"](${b});
-  node["man_made"="tower"]["tower:type"="communication"](${b});
-  node["man_made"="antenna"](${b});
-  node["communication:mobile_phone"="yes"](${b});
-  node["telecom"="base_station"](${b});
-  way["man_made"="mast"]["tower:type"="communication"](${b});
-  way["communication:mobile_phone"="yes"](${b});
+  nwr["man_made"="communications_tower"](${b});
+  nwr["man_made"="mast"]["tower:type"="communication"](${b});
+  nwr["man_made"="tower"]["tower:type"="communication"](${b});
+  nwr["man_made"="antenna"](${b});
+  nwr["communication:mobile_phone"="yes"](${b});
+  nwr["telecom"~"^(antenna|mast|tower|base_station)$"](${b});
+  nwr["name"~"دکل|آنتن|BTS|همراه اول|ایرانسل|رایتل",i](${b});
 );
-out center tags 800;`;
+out center tags 1200;`;
 
-  for (const endpoint of OVERPASS_ENDPOINTS) {
+  for (let i = 0; i < OVERPASS_ENDPOINTS.length; i++) {
+    const endpoint = OVERPASS_ENDPOINTS[i];
+    const host = new URL(endpoint).host;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 25000);
+      const timer = setTimeout(() => controller.abort(), 38000);
       const res = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+          Accept: 'application/json',
+        },
         body: `data=${encodeURIComponent(query)}`,
         signal: controller.signal,
       });
       clearTimeout(timer);
-      if (!res.ok) continue;
+
+      if (res.status === 429 || res.status >= 500) {
+        console.log(`  [${host}] HTTP ${res.status}, trying next mirror...`);
+        await sleep(2500);
+        continue;
+      }
+      if (!res.ok) {
+        console.log(`  [${host}] HTTP ${res.status}`);
+        continue;
+      }
       const json = await res.json();
-      return Array.isArray(json.elements) ? json.elements : [];
-    } catch {
-      // try next endpoint
+      const elements = Array.isArray(json.elements) ? json.elements : [];
+      return { elements, host };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.log(`  [${host}] error: ${msg}`);
+      await sleep(1800);
     }
   }
-  return [];
+  return { elements: [], host: 'none' };
 }
 
 async function main() {
@@ -120,9 +147,23 @@ async function main() {
   const dedup = new Map();
   const cityCounts = {};
 
+  // Preserve previously synced towers if a single city times out today
+  try {
+    if (fs.existsSync(TOWERS_PATH)) {
+      const prev = JSON.parse(fs.readFileSync(TOWERS_PATH, 'utf8'));
+      if (Array.isArray(prev)) {
+        for (const t of prev) {
+          if (t?.id) dedup.set(t.id, t);
+        }
+      }
+    }
+  } catch {
+    // ignore corrupt previous cache
+  }
+
   for (const city of SYNC_CITIES) {
-    process.stdout.write(`Fetching ${city.name}... `);
-    const elements = await fetchCity(city);
+    console.log(`Fetching ${city.slug}...`);
+    const { elements, host } = await fetchCity(city);
     let added = 0;
 
     for (const el of elements) {
@@ -137,7 +178,7 @@ async function main() {
           ? 'mobile_mast'
           : tags.man_made === 'antenna'
           ? 'antenna'
-          : tags.man_made === 'tower'
+          : tags.man_made === 'tower' || tags.man_made === 'communications_tower'
           ? 'tower'
           : 'mast';
 
@@ -166,8 +207,9 @@ async function main() {
     }
 
     cityCounts[city.name] = added;
-    console.log(`${added} records`);
-    await sleep(1200);
+    console.log(`  -> ${added} records (via ${host})`);
+    // Polite delay between cities to avoid Overpass 429 rate-limits
+    await sleep(3200);
   }
 
   let opencellidCount = 0;
@@ -237,7 +279,7 @@ async function main() {
 
   fs.writeFileSync(TOWERS_PATH, JSON.stringify(towers));
   fs.writeFileSync(META_PATH, JSON.stringify(meta, null, 2));
-  console.log(`Done! Saved ${towers.length} towers to public/data/towers.json`);
+  console.log(`Done! Saved ${towers.length} total towers to public/data/towers.json`);
 }
 
 main().catch((err) => {
