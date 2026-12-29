@@ -1,29 +1,31 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "dakal-man",
-  "main": "worker/index.js",
-  "compatibility_date": "2026-12-29",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "observability": {
-    "enabled": true,
-    "traces": {
-      "enabled": true
-    }
-  },
-  "vars": {
-    "VERIFICATION_THRESHOLD": "10",
-    "MATCH_RADIUS_METERS": "75"
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "dakal-man-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
-    }
-  ]
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "dakal-man",
+	"main": "worker/index.js",
+	"compatibility_date": "2026-12-29",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"observability": {
+		"enabled": true,
+		"traces": {
+			"enabled": true
+		}
+	},
+	"vars": {
+		"VERIFICATION_THRESHOLD": "10",
+		"MATCH_RADIUS_METERS": "75"
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "dakal-man-db",
+			"database_id": "ee00857f-0878-4a52-b9be-31018b26d2c0"
+		}
+	]
 }
