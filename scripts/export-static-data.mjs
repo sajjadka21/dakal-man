@@ -10,6 +10,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
+// Load local .env (gitignored) without external dependencies
+function loadLocalEnv() {
+  const envPath = path.resolve(process.cwd(), '.env');
+  if (!fs.existsSync(envPath)) return;
+  const rawContent = fs.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
+  const lines = rawContent.split(/\r?\n/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[key]) {
+      process.env[key] = val;
+    }
+  }
+}
+loadLocalEnv();
+
 const OUTPUT_DIR = path.resolve(process.cwd(), 'public', 'data');
 const TOWERS_PATH = path.join(OUTPUT_DIR, 'towers.json');
 const META_PATH = path.join(OUTPUT_DIR, 'meta.json');
@@ -217,60 +240,88 @@ async function main() {
   }
 
   let opencellidCount = 0;
-  const token = process.env.OPENCELLID_TOKEN;
-  if (token) {
-    console.log('Fetching OpenCelliD MCC 432 (Iran)...');
-    const fileParam = process.env.OPENCELLID_FILE || '432.csv.gz';
-    const url = `https://download.unwiredlabs.com/ocid/downloads?token=${encodeURIComponent(token)}&file=${encodeURIComponent(fileParam)}`;
-    const res = await fetch(url);
-    if (res.ok) {
-      const gz = Buffer.from(await res.arrayBuffer());
-      const csv = zlib.gunzipSync(gz).toString('utf8');
-      const lines = csv.split(/\r?\n/);
-      const maxImport = Number.parseInt(process.env.OPENCELLID_MAX_IMPORT || '10000', 10) || 10000;
-      const mncMap = { '11': 'mci', '35': 'irancell', '20': 'rightel', '08': 'shatel' };
+  const token = (process.env.OPENCELLID_TOKEN || '').trim();
+  if (token && token !== 'YOUR_OPENCELLID_TOKEN') {
+    try {
+      console.log('Fetching OpenCelliD MCC 432 (Iran)...');
+      const fileParam = process.env.OPENCELLID_FILE || '432.csv.gz';
+      const ocidUrls = [
+        `https://opencellid.org/ocid/downloads?token=${encodeURIComponent(token)}&type=mcc&file=${encodeURIComponent(fileParam)}`,
+        `https://download.unwiredlabs.com/ocid/downloads?token=${encodeURIComponent(token)}&mcc=432`,
+        `https://download.unwiredlabs.com/ocid/downloads?token=${encodeURIComponent(token)}&file=${encodeURIComponent(fileParam)}`,
+      ];
 
-      for (const line of lines) {
-        if (!line || line.startsWith('radio,')) continue;
-        const [radio, mcc, net, area, cell, , lonStr, latStr, rangeStr] = line.split(',');
-        if (mcc !== '432') continue;
-        const lat = Number(latStr);
-        const lng = Number(lonStr);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        const r = String(radio || '').toUpperCase();
-        const tech = r.includes('NR') || r.includes('5G') ? '5G' : r.includes('LTE') ? '4G' : r.includes('UMTS') ? '3G' : r.includes('GSM') ? '2G' : 'unknown';
-        const rangeMeters = Number(rangeStr);
-
-        dedup.set(`ocid/${net}-${area}-${cell}`, {
-          id: `ocid/${net}-${area}-${cell}`,
-          osmType: 'node',
-          osmId: 0,
-          lat: Number(lat.toFixed(6)),
-          lng: Number(lng.toFixed(6)),
-          name: `سلول ${radio} (${cell})`,
-          operatorId: mncMap[net] || 'other',
-          operatorRaw: `MCC 432 / MNC ${net}`,
-          technologies: [tech],
-          category: 'mobile_mast',
-          categoryLabelFa: CATEGORY_LABELS.mobile_mast,
-          height: null,
-          structure: null,
-          description: null,
-          sourceUrl: '',
-          tags: { source: 'OpenCelliD (CC BY-SA 4.0)', radio, mcc, mnc: net, lac_tac: area, cell_id: cell },
-          source: 'opencellid',
-          verificationStatus: 'verified',
-          cellId: cell,
-          lac: area,
-          rangeMeters: Number.isFinite(rangeMeters) && rangeMeters > 0 ? Math.min(Math.round(rangeMeters), 25000) : null,
-        });
-        opencellidCount++;
-        if (opencellidCount >= maxImport) break;
+      let res = null;
+      for (const candidateUrl of ocidUrls) {
+        const host = new URL(candidateUrl).host;
+        const attempt = await fetch(candidateUrl);
+        if (attempt.ok) {
+          res = attempt;
+          console.log(`  OpenCelliD connected via ${host}`);
+          break;
+        }
+        console.warn(`  OpenCelliD [${host}] returned HTTP ${attempt.status}, trying next...`);
       }
-      console.log(`Imported ${opencellidCount} OpenCelliD records`);
-    } else {
-      console.warn(`OpenCelliD returned HTTP ${res.status}, skipping.`);
+
+      if (!res) {
+        console.warn('All OpenCelliD country URLs failed, keeping OSM towers.');
+      } else {
+        const rawBuf = Buffer.from(await res.arrayBuffer());
+        const isGzip = rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b;
+        const csv = isGzip ? zlib.gunzipSync(rawBuf).toString('utf8') : rawBuf.toString('utf8');
+
+        if (!csv.includes(',') || csv.trim().startsWith('<') || csv.trim().startsWith('{')) {
+          console.warn('OpenCelliD did not return valid CSV/gzip. Response:', csv.slice(0, 220).trim());
+        } else {
+          const lines = csv.split(/\r?\n/);
+          const maxImport = Number.parseInt(process.env.OPENCELLID_MAX_IMPORT || '10000', 10) || 10000;
+          const mncMap = { '11': 'mci', '35': 'irancell', '20': 'rightel', '08': 'shatel' };
+
+          for (const line of lines) {
+            if (!line || line.startsWith('radio,')) continue;
+            const [radio, mcc, net, area, cell, , lonStr, latStr, rangeStr] = line.split(',');
+            if (mcc !== '432') continue;
+            const lat = Number(latStr);
+            const lng = Number(lonStr);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+            const r = String(radio || '').toUpperCase();
+            const tech = r.includes('NR') || r.includes('5G') ? '5G' : r.includes('LTE') ? '4G' : r.includes('UMTS') ? '3G' : r.includes('GSM') ? '2G' : 'unknown';
+            const rangeMeters = Number(rangeStr);
+
+            dedup.set(`ocid/${net}-${area}-${cell}`, {
+              id: `ocid/${net}-${area}-${cell}`,
+              osmType: 'node',
+              osmId: 0,
+              lat: Number(lat.toFixed(6)),
+              lng: Number(lng.toFixed(6)),
+              name: `سلول ${radio} (${cell})`,
+              operatorId: mncMap[net] || 'other',
+              operatorRaw: `MCC 432 / MNC ${net}`,
+              technologies: [tech],
+              category: 'mobile_mast',
+              categoryLabelFa: CATEGORY_LABELS.mobile_mast,
+              height: null,
+              structure: null,
+              description: null,
+              sourceUrl: '',
+              tags: { source: 'OpenCelliD (CC BY-SA 4.0)', radio, mcc, mnc: net, lac_tac: area, cell_id: cell },
+              source: 'opencellid',
+              verificationStatus: 'verified',
+              cellId: cell,
+              lac: area,
+              rangeMeters: Number.isFinite(rangeMeters) && rangeMeters > 0 ? Math.min(Math.round(rangeMeters), 25000) : null,
+            });
+            opencellidCount++;
+            if (opencellidCount >= maxImport) break;
+          }
+          console.log(`Imported ${opencellidCount} OpenCelliD records`);
+        }
+      }
+    } catch (err) {
+      console.warn('OpenCelliD sync failed (keeping OSM towers):', err instanceof Error ? err.message : String(err));
     }
+  } else if (token === 'YOUR_OPENCELLID_TOKEN') {
+    console.warn('Skipping OpenCelliD: please replace YOUR_OPENCELLID_TOKEN in .env with your real token.');
   }
 
   const towers = Array.from(dedup.values());
